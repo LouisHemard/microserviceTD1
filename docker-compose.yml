@@ -1,0 +1,56 @@
+services:
+  nats:
+    image: nats:2.10-alpine
+    container_name: nats
+    command: ["-js", "-m", "8222"]
+    ports:
+      - "4222:4222"   # client NATS
+      - "8222:8222"   # endpoint monitoring HTTP
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8222/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - hello-net
+
+  hello-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_NAME: hello-service
+    container_name: hello-service
+    environment:
+      NATS_URL: nats://nats:4222
+    depends_on:
+      nats:
+        condition: service_healthy
+    networks:
+      - hello-net
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_NAME: gateway
+    container_name: gateway
+    environment:
+      NATS_URL: nats://nats:4222
+      PORT: "3000"
+    ports:
+      # Le gateway écoute sur 3000 dans le conteneur, exposé sur 3030 sur l'hôte
+      # (3000 est souvent déjà pris en local). Change la partie de gauche si besoin.
+      - "3030:3000"
+    depends_on:
+      nats:
+        condition: service_healthy
+      hello-service:
+        condition: service_started
+    networks:
+      - hello-net
+
+networks:
+  hello-net:
+    driver: bridge
